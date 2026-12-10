@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#171717">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<title>Моя библиотека</title>
+<style>
+:root{color-scheme:light dark;--bg:#f5f2ec;--panel:#fff;--text:#25231f;--muted:#77736d;--line:#e4dfd6;--accent:#7657d5}
+[data-theme=dark]{--bg:#171717;--panel:#242424;--text:#f2f0ec;--muted:#aaa49b;--line:#393939;--accent:#a58af4;color-scheme:dark}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:16px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+header{padding:calc(16px + env(safe-area-inset-top)) 18px 14px;display:flex;align-items:center;justify-content:space-between;max-width:850px;margin:auto}
+h1{font-size:23px;margin:0}.sub{color:var(--muted);font-size:13px;margin-top:4px}
+main{max-width:850px;margin:auto;padding:0 16px 40px}
+button,.filebtn,select{font:inherit;border:1px solid var(--line);border-radius:12px;padding:10px 13px;background:var(--panel);color:var(--text)}
+button.primary,.filebtn{background:var(--accent);border-color:var(--accent);color:white;font-weight:600;cursor:pointer}
+.filebtn{display:block;text-align:center;padding:15px;margin:12px 0}
+input[type=file]{display:none}.toolbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px;margin:12px 0}
+.shelf{display:grid;grid-template-columns:repeat(auto-fill,minmax(145px,1fr));gap:10px}
+.book{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:13px;min-width:0}
+.cover{height:105px;border-radius:9px;background:color-mix(in srgb,var(--accent) 18%,var(--panel));display:grid;place-items:center;font-size:38px;margin-bottom:10px}
+.bookname{font-weight:650;overflow-wrap:anywhere;min-height:40px}.muted{color:var(--muted);font-size:13px}
+.book .toolbar{margin-top:10px}.book button{padding:8px;font-size:13px}
+#reader{display:none}.readerhead{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:10px 0}
+#epubArea{background:var(--panel);border-radius:14px;min-height:60vh;overflow:hidden;padding:12px}
+#epubViewer{height:68vh;min-height:420px}
+#pdfViewer{width:100%;height:72vh;border:0;background:white;border-radius:12px}
+#epubControls{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:12px}
+#empty{text-align:center;padding:30px 12px;color:var(--muted)}
+small{color:var(--muted)}
+</style>
+<script src="https://cdn.jsdelivr.net/npm/epubjs/dist/epub.min.js"></script>
+</head>
+<body>
+<header><div><h1>📚 Моя библиотека</h1><div class="sub">Твоя личная полка для чтения</div></div><button id="themeBtn" aria-label="Сменить тему">🌙</button></header>
+<main>
+<section id="library">
+ <div class="card">
+  <strong>Добавить книгу</strong>
+  <label class="filebtn" for="files">＋ Выбрать PDF или EPUB</label>
+  <input id="files" type="file" accept=".pdf,.epub,application/pdf,application/epub+zip" multiple>
+  <small>Книги сохраняются в памяти этого браузера на устройстве.</small>
+ </div>
+ <div id="shelf" class="shelf"></div>
+ <div id="empty">Пока нет книг.<br>Нажми «Выбрать PDF или EPUB».</div>
+</section>
+<section id="reader">
+ <div class="readerhead"><button id="backBtn">← Полка</button><div id="currentTitle" style="font-weight:650;overflow-wrap:anywhere"></div></div>
+ <div class="card toolbar" id="epubTools" style="display:none">
+  <button id="smaller">A−</button><button id="bigger">A+</button>
+  <button id="bookmark">☆ Закладка</button><select id="toc" aria-label="Содержание" style="max-width:48%"><option>Содержание</option></select>
+ </div>
+ <div id="epubArea" style="display:none"><div id="epubViewer"></div></div>
+ <iframe id="pdfViewer" style="display:none" title="Просмотр PDF"></iframe>
+ <div id="epubControls" style="display:none"><button id="prev">← Назад</button><span id="loc" class="muted"></span><button id="next">Вперёд →</button></div>
+ <p id="readerMsg" class="muted"></p>
+</section>
+</main>
+<script>
+const DB='moya-biblioteka-db', STORE='books'; let db, current=null, rendition=null, bookObj=null, fontSize=100, dark=false;
+const $=id=>document.getElementById(id);
+function openDB(){return new Promise((resolve,reject)=>{let r=indexedDB.open(DB,1);r.onupgradeneeded=()=>r.result.createObjectStore(STORE,{keyPath:'id'});r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)})}
+function allBooks(){return new Promise((resolve,reject)=>{let r=db.transaction(STORE).objectStore(STORE).getAll();r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)})}
+function put(b){return new Promise((resolve,reject)=>{let r=db.transaction(STORE,'readwrite').objectStore(STORE).put(b);r.onsuccess=resolve;r.onerror=()=>reject(r.error)})}
+function remove(id){return new Promise((resolve,reject)=>{let r=db.transaction(STORE,'readwrite').objectStore(STORE).delete(id);r.onsuccess=resolve;r.onerror=()=>reject(r.error)})}
+function uid(){return crypto.randomUUID?crypto.randomUUID():Date.now()+'-'+Math.random()}
+async function renderShelf(){let books=await allBooks();$('shelf').innerHTML='';$('empty').style.display=books.length?'none':'block';books.forEach(b=>{let el=document.createElement('article');el.className='book';let cover=document.createElement('div');cover.className='cover';cover.textContent=b.type==='pdf'?'📕':'📘';let name=document.createElement('div');name.className='bookname';name.textContent=b.name;let type=document.createElement('div');type.className='muted';type.textContent=b.type.toUpperCase();let actions=document.createElement('div');actions.className='toolbar';let read=document.createElement('button');read.className='primary';read.textContent='Читать';read.onclick=()=>openBook(b.id);let del=document.createElement('button');del.textContent='Удалить';del.onclick=async()=>{if(confirm('Удалить книгу из библиотеки?')){await remove(b.id);renderShelf()}};actions.append(read,del);el.append(cover,name,type,actions);$('shelf').append(el)})}
+$('files').addEventListener('change',async e=>{for(let f of e.target.files){let ext=f.name.split('.').pop().toLowerCase();if(!['pdf','epub'].includes(ext))continue;await put({id:uid(),name:f.name.replace(/\.(pdf|epub)$/i,''),type:ext,blob:f,lastCfi:null,bookmark:null,added:Date.now()})}e.target.value='';renderShelf()});
+async function openBook(id){let books=await allBooks();current=books.find(b=>b.id===id);if(!current)return;$('library').style.display='none';$('reader').style.display='block';$('currentTitle').textContent=current.name;$('readerMsg').textContent='';
+if(rendition){try{rendition.destroy()}catch{}rendition=null}
+$('epubArea').style.display=current.type==='epub'?'block':'none';$('epubTools').style.display=current.type==='epub'?'flex':'none';$('epubControls').style.display=current.type==='epub'?'flex':'none';$('pdfViewer').style.display=current.type==='pdf'?'block':'none';
+if(current.type==='pdf'){$('pdfViewer').src=URL.createObjectURL(current.blob);$('readerMsg').textContent='Для PDF используется встроенный просмотрщик Safari.';return}
+if(!window.ePub){$('readerMsg').textContent='Не удалось загрузить EPUB-движок. Проверь интернет и обнови страницу.';return}
+try{bookObj=ePub(await current.blob.arrayBuffer());rendition=bookObj.renderTo('epubViewer',{width:'100%',height:'100%',flow:'paginated',spread:'none'});rendition.themes.default({'body':{'color':dark?'#eee':'#292722','background':dark?'#242424':'#fff','line-height':'1.8','font-family':'Georgia,serif','padding':'0 5px'},'p':{'line-height':'1.8'}});await rendition.display(current.lastCfi||undefined);rendition.themes.fontSize(fontSize+'%');rendition.on('relocated',async loc=>{if(!current)return;current.lastCfi=loc.start.cfi;let pct=loc.start.percentage||0;$('loc').textContent=Math.round(pct*100)+'%';await put(current)});let nav=await bookObj.loaded.navigation;$('toc').innerHTML='<option value="">Содержание</option>';(nav.toc||[]).forEach(item=>{let o=document.createElement('option');o.textContent=item.label;o.value=item.href;$('toc').append(o)});$('toc').onchange=()=>{if($('toc').value)rendition.display($('toc').value)};}catch(err){$('readerMsg').textContent='Не удалось открыть этот EPUB: '+err.message}}
+$('backBtn').onclick=()=>{if(rendition){rendition.destroy();rendition=null}if($('pdfViewer').src){URL.revokeObjectURL($('pdfViewer').src);$('pdfViewer').src='about:blank'}$('reader').style.display='none';$('library').style.display='block';current=null;renderShelf()};
+$('prev').onclick=()=>rendition?.prev();$('next').onclick=()=>rendition?.next();
+$('smaller').onclick=()=>{fontSize=Math.max(70,fontSize-10);rendition?.themes.fontSize(fontSize+'%')};$('bigger').onclick=()=>{fontSize=Math.min(180,fontSize+10);rendition?.themes.fontSize(fontSize+'%')};
+$('bookmark').onclick=async()=>{if(!current||!rendition)return;let loc=rendition.currentLocation();current.bookmark=loc?.start?.cfi||current.lastCfi;await put(current);$('readerMsg').textContent='Закладка сохранена.'};
+$('themeBtn').onclick=()=>{dark=!dark;document.documentElement.dataset.theme=dark?'dark':'light';$('themeBtn').textContent=dark?'☀️':'🌙';if(rendition)rendition.themes.default({'body':{'color':dark?'#eee':'#292722','background':dark?'#242424':'#fff'}})};
+(async()=>{try{db=await openDB();await renderShelf()}catch(e){$('empty').textContent='Не удалось включить локальное хранилище в этом браузере.'}})();
+if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js').catch(()=>{});
+</script>
+</body></html>
